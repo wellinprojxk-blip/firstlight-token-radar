@@ -23,7 +23,7 @@
   // ---------------------------------------------------------------- refit (integrity)
   var refit = { ok: false, total: 0, checksum: '', within1: 0, bySlug: {} };
   try {
-    var vm = M.valueFitOffsets(D.peers, M.VALUE_SPEC, M.VALUE_SHRINK);
+    var vm = M.valueFitOffsets(D.peers.filter(M.isCleanPeer), M.VALUE_SPEC, M.VALUE_SHRINK);
     var om = M.oddsFit(D.train, M.ODDS_SPEC, 10);
     var total = 0, within = 0;
     var parts = [];
@@ -48,7 +48,7 @@
     'model refitted in your browser · no network';
   $('footSnap').textContent = D.asOf + ' (' + D.source + ')';
   var kpis = [
-    { v: '×' + D.valueHead.miss.toFixed(2), l: 'Value miss, out-of-fold (' + D.valueHead.n + ' priced peers)', c: 'amber' },
+    { v: '×' + D.valueHead.miss.toFixed(2), l: 'Value miss, out-of-fold (' + D.valueHead.n + ' clean comps)', c: 'amber' },
     { v: '~' + Math.round(D.bands.cov50 * 100) + '% / ' + Math.round(D.bands.cov80 * 100) + '%', l: 'Range honesty: P25–P75 / P10–P90 coverage', c: '' },
     { v: D.oddsHead.brier.toFixed(3) + ' / ' + D.oddsHead.auc.toFixed(3), l: 'Token odds: Brier / AUC, out-of-fold', c: 'teal' },
     { v: String(D.valueCourt.filter(function (x) { return x.shipped; }).length + D.oddsCourt.filter(function (x) { return x.shipped; }).length) + ' kept', l: 'Model terms kept after out-of-fold + walk-forward tests', c: '' },
@@ -398,7 +398,7 @@
     var vc = D.valueCourt, oc = D.oddsCourt;
     $('modelView').innerHTML =
       '<h2>Value model — Huber regression of log10(market cap)</h2>' +
-      '<p class="lede">Fitted on ' + D.valueHead.n + ' priced peers. Out-of-fold miss ×' + D.valueHead.miss.toFixed(2) +
+      '<p class="lede">Fitted on ' + D.valueHead.n + ' clean comps (' + D.audit.pricedPeers + ' priced peers; ' + D.audit.setAsidePeers + ' set aside as non-comps because their mcap/TVL ratio falls outside [0.05, 10] — see 00-evidence.md for the named list). Out-of-fold miss ×' + D.valueHead.miss.toFixed(2) +
       ' · RMSE ' + D.valueHead.rmse.toFixed(3) + ' · within ×4 ' + Math.round(D.valueHead.within4 * 100) +
       '% · walk-forward miss ×' + D.valueHead.wfMiss.toFixed(2) + ' (dated peers only, per-peer expanding window: each peer predicted from every peer listed before it, n=' + D.valueHead.wfN + '). ' +
       'Residual bands: P25–P75 covers ' + Math.round(D.bands.cov50 * 100) + '%, P10–P90 covers ' +
@@ -406,7 +406,7 @@
       '<table class="court"><thead><tr><th>Term</th><th class="num">OOF miss</th><th class="num">RMSE</th><th class="num">Within ×4</th><th class="num">WF miss</th></tr></thead><tbody>' +
       vc.map(function (v) {
         return '<tr class="' + (v.shipped ? 'shipped' : v.rejected ? 'rejected' : '') + '"><td>' + esc(v.label) +
-          (v.shipped ? ' — SHIPPED' : v.rejected ? ' — rejected' : '') + '</td><td class="num">×' + v.miss.toFixed(2) +
+          (v.shipped ? ' — SHIPPED' : v.rejected ? ' — rejected' : '') + (v.note ? ' — ' + esc(v.note) : '') + '</td><td class="num">×' + v.miss.toFixed(2) +
           '</td><td class="num">' + v.rmse.toFixed(3) + '</td><td class="num">' + Math.round(v.within4 * 100) +
           '%</td><td class="num">×' + v.wfMiss.toFixed(2) + '</td></tr>';
       }).join('') + '</tbody></table>' +
@@ -441,14 +441,17 @@
 
   function renderLive() {
     var oof = {};
+    var clean = D.peers.filter(M.isCleanPeer);
     var folds = [[], [], [], [], []];
-    D.peers.forEach(function (p) { folds[M.fnv1a(p.slug) % 5].push(p); });
+    clean.forEach(function (p) { folds[M.fnv1a(p.slug) % 5].push(p); });
     for (var f = 0; f < 5; f++) {
       var tr = [], te = [];
       for (var g = 0; g < 5; g++) (g === f ? te : tr).push.apply(g === f ? te : tr, folds[g]);
       var m = M.valueFitOffsets(tr, M.VALUE_SPEC, M.VALUE_SHRINK);
       te.forEach(function (p) { oof[p.slug] = M.predictValue(m, p.f); });
     }
+    var full = M.valueFitOffsets(clean, M.VALUE_SPEC, M.VALUE_SHRINK);
+    D.peers.forEach(function (p) { if (oof[p.slug] == null) oof[p.slug] = M.predictValue(full, p.f); });
     $('liveBody').innerHTML = D.peers.slice().sort(function (a, b) { return b.mcap - a.mcap; }).map(function (p) {
       var pred = oof[p.slug];
       var miss = Math.pow(10, Math.abs(p.y - pred));

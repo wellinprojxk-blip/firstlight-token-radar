@@ -274,6 +274,23 @@
 
   // ------------------------------------------------------------------ value model
 
+  // Value-model comps: a priced peer counts as a comp only when its market
+  // cap is within 20x of its TVL in either direction (mcap/TVL in
+  // [0.05, 10]). Outside that band the token is effectively dead (mcap
+  // ~$0 against a large TVL) or an extreme outlier (mcap hundreds of times
+  // TVL); either way it is not a usable comp for pricing a launch. The
+  // set-aside peers are named in the evidence, and the court prints the
+  // all-94-peer fit alongside so the choice is auditable.
+  var CLEAN_RATIO_LO = 0.05;
+  var CLEAN_RATIO_HI = 10;
+  function isCleanPeer(p) {
+    var tvl = p.tvl_usd != null ? p.tvl_usd : (p.tvl != null ? p.tvl : 0);
+    var mcap = p.mcap_usd != null ? p.mcap_usd : (p.mcap != null ? p.mcap : 0);
+    if (!tvl || !mcap) return false;
+    var r = mcap / tvl;
+    return r >= CLEAN_RATIO_LO && r <= CLEAN_RATIO_HI;
+  }
+
   // Value model: Huber on log10 market cap + post-fit shrunk category
   // offsets (shrink 20, clipped ±0.6). The v2 joint one-hot fit (ridge
   // lam=3, + lt²) is kept only for the evidence-court comparison row: it
@@ -649,21 +666,26 @@
     audit.pricedPeers = peers.length;
     audit.trainRows = train.length;
     audit.trainPositives = train.filter(function (r) { return r.token === 1; }).length;
+    // ---- clean comps for the value model (see isCleanPeer)
+    var cleanPeers = peers.filter(isCleanPeer);
+    var setAsidePeers = peers.filter(function (p) { return !isCleanPeer(p); });
+    audit.cleanPeers = cleanPeers.length;
+    audit.setAsidePeers = setAsidePeers.length;
 
     // ---- fitted models on all the data (the board's numbers)
-    var valueModel = valueFitOffsets(peers, VALUE_SPEC, VALUE_SHRINK);
+    var valueModel = valueFitOffsets(cleanPeers, VALUE_SPEC, VALUE_SHRINK);
     var oddsModel = oddsFit(train, ODDS_SPEC, ODDS_SHRINK);
 
-    // ---- out-of-fold, walk-forward, bands
-    var valueResid = valueOOF(peers, VALUE_SPEC, 1, false, true);
+    // ---- out-of-fold, walk-forward, bands (value on the clean comps)
+    var valueResid = valueOOF(cleanPeers, VALUE_SPEC, 1, false, true);
     var oddsOOFRes = oddsOOF(train, ODDS_SPEC, ODDS_SHRINK);
-    var valueWF = walkForward(peers, 'value', VALUE_SPEC, { legacy: true });
+    var valueWF = walkForward(cleanPeers, 'value', VALUE_SPEC, { legacy: true });
     var oddsWF = walkForward(train, 'odds', ODDS_SPEC, { shrink: ODDS_SHRINK });
-    var valueWFPerPeer = walkForwardPerPeer(peers, VALUE_SPEC, 1, false, true);
+    var valueWFPerPeer = walkForwardPerPeer(cleanPeers, VALUE_SPEC, 1, false, true);
     var bands = coverage(valueResid, bandsOf(valueResid));
 
     var valueHead = {
-      n: peers.length,
+      n: cleanPeers.length,
       miss: missFactor(valueResid),
       rmse: rmse(valueResid),
       within4: within4(valueResid),
@@ -682,19 +704,21 @@
       wfBrier: oddsWF.pooled ? oddsWF.pooled.brier : mean(oddsWF.map(function (w) { return w.brier; })),
     };
 
-    // ---- held-out value per peer, for comps
+    // ---- held-out value per peer, for comps (OOF on the clean comps;
+    // set-aside peers get the full clean-fit prediction, labelled fitted)
     var oofHit = new Map();
-    var fold = folds(peers);
+    var fold = folds(cleanPeers);
     for (var f = 0; f < 5; f++) {
       var tr = [], te = [];
       for (var g = 0; g < 5; g++) (g === f ? te : tr).push.apply(g === f ? te : tr, fold[g]);
       var m = valueFitOffsets(tr, VALUE_SPEC, VALUE_SHRINK);
       for (var t = 0; t < te.length; t++) oofHit.set(te[t].slug, predictValue(m, te[t].f));
     }
+    setAsidePeers.forEach(function (p) { oofHit.set(p.slug, predictValue(valueModel, p.f)); });
 
-    // ---- category peer counts
+    // ---- category peer counts (clean comps only — they inform the offset)
     var catCount = new Map();
-    peers.forEach(function (p) { catCount.set(p.f.cat, (catCount.get(p.f.cat) || 0) + 1); });
+    cleanPeers.forEach(function (p) { catCount.set(p.f.cat, (catCount.get(p.f.cat) || 0) + 1); });
 
     // ---- rows
     var rows = ranked.map(function (p) {
@@ -740,7 +764,7 @@
     });
 
     // ---- bootstrap rank ranges
-    var rankRanges = bootstrapRanks(rows, peers, train, floor);
+    var rankRanges = bootstrapRanks(rows, cleanPeers, train, floor);
     rows.forEach(function (r, i) {
       var s = rankRanges[i].slice().sort(function (a, b) { return a - b; });
       r.rankRange = [Math.round(quantile(s, 0.1)), Math.round(quantile(s, 0.9))];
@@ -782,6 +806,10 @@
       audit: audit,
       rows: rows,
       peers: peers,
+      cleanPeers: cleanPeers,
+      setAsidePeers: setAsidePeers.map(function (p) {
+        return { slug: p.slug, name: p.name, ratio: p.mcap_usd / Math.max(1, p.tvl_usd), tvl: p.tvl_usd, mcap: p.mcap_usd };
+      }),
       train: train,
       bands: bands,
       valueHead: valueHead,
@@ -831,10 +859,12 @@
 
   // ------------------------------------------------------------------ evidence courts
 
-  function valueCourt(peers) {
+  function valueCourt(peers, allPeers) {
     // Each row: {label, spec, lambda, useCats, legacy?, shipped?, rejected?}
     // WF is the per-peer expanding walk-forward for every row, so the court
-    // compares models on one protocol.
+    // compares models on one protocol. `peers` are the clean comps; when
+    // `allPeers` is given, the shipped spec is also scored on all 94 priced
+    // peers, so the clean filter itself is auditable.
     var defs = [
       { label: 'Flat multiple (intercept only)', spec: [], lambda: 3, useCats: false },
       { label: 'Size curve (lt)', spec: ['lt'], lambda: 3, useCats: false },
@@ -846,7 +876,7 @@
       { label: '+ 7-day growth', spec: ['lt', 'age', 'chains', 'ageKnown', 'ch'], legacy: true, rejected: true },
       { label: 'Slug-length placebo', spec: ['lt', 'age', 'chains', 'ageKnown', 'slugLen'], legacy: true, rejected: true },
     ];
-    return defs.map(function (d) {
+    var out = defs.map(function (d) {
       var resid, wf;
       if (d.legacy) {
         resid = valueOOF(peers, d.spec, 1, false, true);
@@ -865,6 +895,21 @@
         rejected: !!d.rejected,
       };
     });
+    if (allPeers && allPeers.length > peers.length) {
+      var ar = valueOOF(allPeers, ['lt', 'age', 'chains', 'ageKnown'], 1, false, true);
+      var aw = walkForwardPerPeer(allPeers, ['lt', 'age', 'chains', 'ageKnown'], 1, false, true);
+      out.push({
+        label: 'Same shipped spec, all 94 priced peers (no clean filter)',
+        miss: missFactor(ar),
+        rmse: rmse(ar),
+        within4: within4(ar),
+        wfMiss: aw.miss,
+        shipped: false,
+        rejected: false,
+        note: 'audit row — the clean filter is what moves the headline',
+      });
+    }
+    return out;
   }
 
   function oddsCourt(train) {
@@ -900,6 +945,9 @@
     VALUE_SPEC: VALUE_SPEC,
     VALUE_SHRINK: VALUE_SHRINK,
     ODDS_SPEC: ODDS_SPEC,
+    CLEAN_RATIO_LO: CLEAN_RATIO_LO,
+    CLEAN_RATIO_HI: CLEAN_RATIO_HI,
+    isCleanPeer: isCleanPeer,
     hasToken: hasToken,
     setAsideReason: setAsideReason,
     familyToken: familyToken,

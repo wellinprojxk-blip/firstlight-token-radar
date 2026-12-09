@@ -100,7 +100,7 @@ const data = {
   audit: radar.audit,
   valueHead: radar.valueHead,
   oddsHead: radar.oddsHead,
-  valueCourt: model.valueCourt(radar.peers),
+  valueCourt: model.valueCourt(radar.cleanPeers, radar.peers),
   oddsCourt: model.oddsCourt(radar.train),
   bands: radar.bands,
   valueWF: radar.valueWF,
@@ -118,6 +118,7 @@ const data = {
   },
   totalImplied: radar.totalImplied,
   checksum: radar.checksum,
+  setAsidePeers: radar.setAsidePeers,
   neverRanked: radar.neverRanked,
   weeklyRoute,
   verdictCounts,
@@ -156,10 +157,16 @@ const evidence = [
   radar.audit.offListFloor + ' off-list at or above the $50M floor, ' +
   radar.audit.early + ' early below the floor); ' +
   radar.audit.setAsideNonToken + ' set aside as wrapped/staked/bridged/versioned; ' +
-  radar.audit.pricedPeers + ' priced peers; ' + radar.audit.trainRows + ' token-odds rows.',
+  radar.audit.pricedPeers + ' priced peers; ' + radar.audit.cleanPeers + ' clean comps for the value model (mcap/TVL in [0.05, 10]); ' +
+  radar.audit.setAsidePeers + ' priced peers set aside as non-comps (see below); ' +
+  radar.audit.trainRows + ' token-odds rows.',
   '',
-  '## Value model — Huber regression of log10(market cap), ' + radar.audit.pricedPeers + ' priced peers',
+  '## Value model — Huber regression of log10(market cap), ' + radar.audit.cleanPeers + ' clean comps',
   'Shipped: lt + no-token age + chain count + ageKnown + shrunk category offsets, post-fit (shrink 20, clipped ±0.6).',
+  'A priced peer is a comp only when its market cap is within 20x of its TVL in either direction (mcap/TVL in [0.05, 10]). Outside that band the token is effectively dead (mcap ~$0 against a large TVL) or an extreme outlier (mcap hundreds of times TVL), so it is not a usable comp for pricing a launch. The ' +
+  radar.audit.setAsidePeers + ' set-aside peers are: ' +
+  radar.setAsidePeers.map((p: any) => p.name + ' (ratio ' + (p.ratio >= 1 ? p.ratio.toFixed(1) : p.ratio.toFixed(3)) + ')').join(', ') + '.',
+  'The court prints the shipped spec scored on all 94 priced peers as an audit row, so the filter is not hidden.',
   'Out-of-fold miss x' + radar.valueHead.miss.toFixed(2) +
   ' · RMSE ' + radar.valueHead.rmse.toFixed(3) +
   ' · within x4 ' + Math.round(radar.valueHead.within4 * 100) + '%' +
@@ -174,7 +181,7 @@ const evidence = [
     ' | x' + v.miss.toFixed(2) + ' | ' + v.rmse.toFixed(3) + ' | ' +
     Math.round(v.within4 * 100) + '% | x' + v.wfMiss.toFixed(2) + ' |'),
   '',
-  'Kept rule: a term ships when the balance of the evidence favours it — median miss, RMSE, within-x4 and walk-forward are all printed, never hidden. The shrunk offsets raise within-x4 from 56% to 59% (more predictions land close) at a small cost to the median miss (x3.27 to x3.36) and the walk-forward (x2.78 to x2.81); they are the standard, credible way to carry category effects without inflating sparse categories. The v2 joint one-hots + lt² cut the median miss further (x3.03) but cost more RMSE (0.914) and within-x4 (55%) and inflated the top rows (Polymarket $28.6M to $49.0M), so they stay out. The slug-length placebo changed nothing, so it stays out.',
+  'Kept rule: a term ships when the balance of the evidence favours it — median miss, RMSE, within-x4 and walk-forward are all printed, never hidden. The shrunk offsets raise within-x4 at a small cost to the median miss and the walk-forward; they are the standard, credible way to carry category effects without inflating sparse categories. The v2 joint one-hots + lt² cut the median miss further but cost more RMSE and within-x4 and inflated the top rows, so they stay out. The slug-length placebo changed nothing, so it stays out. The clean-comp filter (mcap/TVL in [0.05, 10]) removes the dead and extreme tokens from the fit; the audit row shows the same spec on all 94 peers, so the gain is attributable to the filter, not hidden.',
   '',
   '## Token odds — logistic regression, ' + radar.audit.trainRows + ' rows, ' + radar.audit.trainPositives + ' positive',
   'Shipped: no-token age + size + 7-day growth + category rate + family flag + family count (how many sibling protocols record a token, capped at 3) + age² (nonlinear age).',
@@ -232,6 +239,7 @@ writeFileSync(
 console.log(
   'FIRSTLIGHT rows=' + rows.length +
   ' watchlist=' + radar.audit.watchlist + '/' + radar.audit.watchlist +
+  ' cleanPeers=' + radar.audit.cleanPeers + '/' + radar.audit.pricedPeers +
   ' value miss=x' + radar.valueHead.miss.toFixed(2) +
   ' rmse=' + radar.valueHead.rmse.toFixed(3) +
   ' within4=' + Math.round(radar.valueHead.within4 * 100) + '%' +
