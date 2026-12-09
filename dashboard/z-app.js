@@ -1,5 +1,5 @@
 /* FIRSTLIGHT dashboard app. Static, no network. Refits both models in the
- * browser from the train/peers rows in data.js and recomputes every row, so
+ * browser from the train/peers rows in z-data.js and recomputes every row, so
  * the integrity line can say whether the board agrees with its own data. */
 (function () {
   'use strict';

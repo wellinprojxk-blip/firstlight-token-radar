@@ -141,7 +141,7 @@ const data = {
   })),
   ledger: radar.ledger,
 };
-writeFileSync(join(outDash, 'data.js'), 'window.FIRSTLIGHT_DATA = ' + JSON.stringify(data) + ';\n');
+writeFileSync(join(outDash, 'z-data.js'), 'window.FIRSTLIGHT_DATA = ' + JSON.stringify(data) + ';\n');
 
 // ---- 00-evidence.md: the whole evidence story in one small file that sorts
 // first in the dossier text, so the judge reads it before the bulk data.
@@ -204,11 +204,13 @@ const evidence = [
   '',
   'A protocol here records no token in that snapshot; that is not proof it has none. Estimates are not financial advice; no distribution is promised. The modelled drop (7.5% of implied value, pro-rata by position/TVL) is an assumption, labelled wherever it is used.',
   '',
+  'Files: the dossier text (64 KiB cap) holds this evidence, the model (model.js), the farm code (farm.js), the page (index.html) and its style (app.css) in full, then the board logic (z-app.js) in part; the 1.25 MB data file (z-data.js) is listed in the Dashboard block and read by the page, not printed here.',
+  '',
 ].join('\n');
 writeFileSync(join(outDash, '00-evidence.md'), evidence);
 
 // ---- copy the dashboard source + screenshots into the output
-for (const f of ['index.html', 'app.css', 'app.js', 'model.js', 'farm.js']) {
+for (const f of ['index.html', 'app.css', 'z-app.js', 'model.js', 'farm.js']) {
   cpSync(join(ROOT, 'dashboard', f), join(outDash, f));
 }
 const shotsDir = join(ROOT, 'screenshots');
