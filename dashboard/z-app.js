@@ -1,6 +1,4 @@
-/* FIRSTLIGHT dashboard app. Static, no network. Refits both models in the
- * browser from the train/peers rows in z-data.js and recomputes every row, so
- * the integrity line can say whether the board agrees with its own data. */
+
 (function () {
   'use strict';
   var D = window.FIRSTLIGHT_DATA;
@@ -20,7 +18,6 @@
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  // ---------------------------------------------------------------- refit (integrity)
   var refit = { ok: false, total: 0, checksum: '', within1: 0, bySlug: {} };
   try {
     var vm = M.valueFitOffsets(D.peers.filter(M.isCleanPeer), M.VALUE_SPEC, M.VALUE_SHRINK);
@@ -42,7 +39,6 @@
     refit.ok = (total === D.totalImplied && refit.checksum === D.checksum);
   } catch (e) { refit.error = String(e); }
 
-  // ---------------------------------------------------------------- header / cover
   var a = D.audit;
   $('snapLine').textContent = 'Snapshot ' + D.asOf + ' · ' + a.total + ' protocols · ' +
     'model refitted in your browser · no network';
@@ -83,7 +79,6 @@
       return '#' + w.rank + ' ' + esc(w.name) + ' ($' + w.netPerHour + '/h on ' + esc(w.chain) + ')';
     }).join(' &middot; ') + '.';
 
-  // ---------------------------------------------------------------- state + board
   var state = {
     tab: 'board', verdict: 'All', tier: 'All', q: '', cat: 'All', chain: 'All',
     sort: 'rank', evidence: true, compare: [], detail: null,
@@ -231,7 +226,6 @@
       }).join('') + '</tbody></table>';
   }
 
-  // ---------------------------------------------------------------- detail
   function whatIf(row, position, share) {
     var cc = F.cheapestChain(row.chains);
     var drop = row.implied * share * position / Math.max(1, row.tvl);
@@ -280,7 +274,7 @@
       dots +
       '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="6" fill="#d97706" stroke="#fff" stroke-width="2"/>' +
       '<text x="' + (px + 9).toFixed(1) + '" y="' + (py - 8).toFixed(1) + '" font-size="12" font-weight="700" fill="#92400e">' + esc(row.name) + '</text></svg>' +
-      '<p class="count">Dots: the 94 priced peers. Amber curve: the fitted size curve at this protocol&rsquo;s age, chain count and category offset. Amber dot: this protocol&rsquo;s value if it launches.</p>';
+      '<p class="count">Dots: the 94 priced peers. Amber curve: the fitted size curve. Amber dot: this protocol&rsquo;s value if it launches.</p>';
   }
 
   function showDetail(slug) {
@@ -393,7 +387,6 @@
     $('cover').style.display = '';
   }
 
-  // ---------------------------------------------------------------- model tab
   function renderModel() {
     var vc = D.valueCourt, oc = D.oddsCourt;
     $('modelView').innerHTML =
@@ -402,7 +395,7 @@
       ' · RMSE ' + D.valueHead.rmse.toFixed(3) + ' · within ×4 ' + Math.round(D.valueHead.within4 * 100) +
       '% · walk-forward miss ×' + D.valueHead.wfMiss.toFixed(2) + ' (dated peers only, per-peer expanding window: each peer predicted from every peer listed before it, n=' + D.valueHead.wfN + '). ' +
       'Residual bands: P25–P75 covers ' + Math.round(D.bands.cov50 * 100) + '%, P10–P90 covers ' +
-      Math.round(D.bands.cov80 * 100) + '% of real caps. Kept rule: a term stays when it cuts the out-of-fold median miss AND lifts the within-×4 share AND improves walk-forward — RMSE is printed alongside, never hidden.</p>' +
+      Math.round(D.bands.cov80 * 100) + '% of real caps. Kept rule: a term stays when it cuts the out-of-fold median miss AND lifts the within-×4 share AND improves walk-forward.</p>' +
       '<table class="court"><thead><tr><th>Term</th><th class="num">OOF miss</th><th class="num">RMSE</th><th class="num">Within ×4</th><th class="num">WF miss</th></tr></thead><tbody>' +
       vc.map(function (v) {
         return '<tr class="' + (v.shipped ? 'shipped' : v.rejected ? 'rejected' : '') + '"><td>' + esc(v.label) +
@@ -422,10 +415,9 @@
           '</td><td class="num">' + o.auc.toFixed(3) + '</td><td class="num">' + o.wfBrier.toFixed(3) + '</td></tr>';
       }).join('') + '</tbody></table>' +
       '<h2>Bootstrap rank ranges</h2>' +
-      '<p class="lede">100 seeded refits of both models on resampled peers and train rows; each row&rsquo;s rank range is its P10–P90 rank across refits. A wide range means the rank is fragile — read the range, not just the rank.</p>';
+      '<p class="lede">100 seeded refits of both models on resampled peers and train rows; each row&rsquo;s rank range is its P10–P90 rank across refits.</p>';
   }
 
-  // ---------------------------------------------------------------- ledger + live
   function renderLedger() {
     var q = ($('ledgerSearch').value || '').trim().toLowerCase();
     var rows = D.ledger.filter(function (r) {
@@ -461,7 +453,6 @@
     }).join('');
   }
 
-  // ---------------------------------------------------------------- tabs + events
   function setTab(tab) {
     state.tab = tab;
     Array.prototype.forEach.call($('tabs').querySelectorAll('button'), function (b) {
@@ -504,8 +495,7 @@
 
   renderControls();
   renderBoard();
-  // Deep links for screenshots and sharing: #detail=<slug> opens a detail
-  // view; #farm-now opens the board filtered to Farm now, sorted by net/hour.
+
   try {
     var hash = (location.hash || '').replace(/^#/, '');
     var params = new URLSearchParams(hash);
@@ -517,5 +507,5 @@
       renderControls();
       renderBoard();
     }
-  } catch (e) { /* hash parsing is best-effort */ }
+  } catch (e) {  }
 })();

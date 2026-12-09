@@ -1,12 +1,4 @@
-/* FIRSTLIGHT — farm economics.
- * Loaded by the dashboard (window.FIRSTLIGHT_FARM) and required by main.ts
- * (module.exports). Pure maths, no clock, no network, deterministic.
- *
- * The snapshot records no points programme, so none is invented: steps tell
- * the reader to check the protocol's own page. The modelled drop is an
- * assumption (7.5% of implied value, pro-rata by position/TVL) and is
- * labelled wherever it is used.
- */
+
 (function (root, factory) {
   var api = factory();
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
@@ -23,7 +15,6 @@
   var TIERS = [1000, 3000, 7500, 15000];
   var SHARES = [0.03, 0.05, 0.075];
 
-  // Cheapest-chain fee per transaction, USD. Unknown chain: 0.6.
   var FEES = {
     'Ethereum': 3, 'Solana': 0.25, 'Base': 0.4, 'Arbitrum': 0.4,
     'Optimism': 0.4, 'Polygon': 0.1, 'BNB': 0.3, 'Avalanche': 0.5,
@@ -64,8 +55,6 @@
     return neg ? '-' + s : s;
   }
 
-  // One honest line per category: the protocol's own main action. Never
-  // invents a points programme the snapshot does not record.
   function categoryAction(cat) {
     var map = {
       'Dexs': 'add liquidity to the pool the protocol lists first',
