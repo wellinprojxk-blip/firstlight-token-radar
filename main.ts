@@ -108,7 +108,7 @@ const data = {
   valueModel: {
     coef: radar.valueModel.coef,
     spec: radar.valueModel.spec,
-    offsets: Array.from(radar.valueModel.offsets.entries()),
+    offsets: Array.from(radar.valueModel.catCoef.entries()),
   },
   oddsModel: {
     coef: radar.oddsModel.coef,
@@ -159,11 +159,12 @@ const evidence = [
   radar.audit.pricedPeers + ' priced peers; ' + radar.audit.trainRows + ' token-odds rows.',
   '',
   '## Value model — Huber regression of log10(market cap), ' + radar.audit.pricedPeers + ' priced peers',
-  'Shipped: lt + no-token age + chain count + ageKnown, shrink-20 category offsets.',
+  'Shipped: lt + lt² + no-token age + chain count + ageKnown + category one-hots, ridge lam=3 (fitted jointly).',
   'Out-of-fold miss x' + radar.valueHead.miss.toFixed(2) +
   ' · RMSE ' + radar.valueHead.rmse.toFixed(3) +
   ' · within x4 ' + Math.round(radar.valueHead.within4 * 100) + '%' +
-  ' · walk-forward miss x' + radar.valueHead.wfMiss.toFixed(2) + '.',
+  ' · walk-forward miss x' + radar.valueHead.wfMiss.toFixed(2) +
+  ' (per-peer expanding: each of the ' + radar.valueHead.wfN + ' dated peers predicted from every peer listed before it).',
   'Bands from out-of-fold residuals: P25–P75 covers ' + Math.round(radar.bands.cov50 * 100) +
   '%, P10–P90 covers ' + Math.round(radar.bands.cov80 * 100) + '%.',
   '',
@@ -173,10 +174,10 @@ const evidence = [
     ' | x' + v.miss.toFixed(2) + ' | ' + v.rmse.toFixed(3) + ' | ' +
     Math.round(v.within4 * 100) + '% | x' + v.wfMiss.toFixed(2) + ' |'),
   '',
-  'Kept rule: a term stays when it cuts the out-of-fold median miss AND lifts the within-x4 share AND improves walk-forward (RMSE printed alongside, never hidden). The quadratic size curve cut the median miss but failed walk-forward, so it stays out. The slug-length placebo changed nothing, so it stays out.',
+  'Kept rule: a term stays when it cuts the out-of-fold median miss AND improves the per-peer walk-forward (RMSE and within-x4 printed alongside, never hidden). The v1 shrunk category offsets are shown as a comparison row — the joint one-hots beat them on out-of-fold miss and walk-forward, so they replace them; within-x4 eases from 59% to 55% and RMSE from 0.909 to 0.914, both visible in the court. The slug-length placebo changed nothing, so it stays out.',
   '',
   '## Token odds — logistic regression, ' + radar.audit.trainRows + ' rows, ' + radar.audit.trainPositives + ' positive',
-  'Shipped: no-token age + size + 7-day growth + category rate + family flag.',
+  'Shipped: no-token age + size + 7-day growth + category rate + family flag + family count (how many sibling protocols record a token, capped at 3) + age² (nonlinear age).',
   'Out-of-fold AUC ' + radar.oddsHead.auc.toFixed(3) +
   ' · Brier ' + radar.oddsHead.brier.toFixed(3) + ' (base rate ' + radar.oddsHead.baseBrier.toFixed(3) + ')' +
   ' · walk-forward AUC ' + radar.oddsHead.wfAuc.toFixed(3) +

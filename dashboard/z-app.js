@@ -23,7 +23,7 @@
   // ---------------------------------------------------------------- refit (integrity)
   var refit = { ok: false, total: 0, checksum: '', within1: 0, bySlug: {} };
   try {
-    var vm = M.valueFit(D.peers, M.VALUE_SPEC, 20);
+    var vm = M.valueFit(D.peers, M.VALUE_SPEC, M.VALUE_LAMBDA, true);
     var om = M.oddsFit(D.train, M.ODDS_SPEC, 10);
     var total = 0, within = 0;
     var parts = [];
@@ -263,7 +263,7 @@
     var curve = [];
     for (var i = 0; i <= 24; i++) {
       var lt = x0 + (x1 - x0) * i / 24;
-      var f = { lt: lt, age: row.f.age, chains: row.f.chains, ageKnown: row.f.ageKnown };
+      var f = { lt: lt, lt2: lt * lt, age: row.f.age, chains: row.f.chains, ageKnown: row.f.ageKnown };
       var x = [1];
       spec.forEach(function (k) { x.push(f[k]); });
       var yv = 0;
@@ -293,18 +293,20 @@
     $('cover').style.display = 'none';
     var vm = D.valueModel, om = D.oddsModel;
     var coef = vm.coef, spec = vm.spec;
-    var terms = [['Intercept', coef[0]], ['Size (lt)', coef[1] * row.f.lt],
-      ['No-token age', coef[2] * row.f.age], ['Chain count', coef[3] * row.f.chains],
-      ['Age known flag', coef[4] * row.f.ageKnown]];
+    var vlabels = { lt: 'Size (lt)', lt2: 'Size² (lt²)', age: 'No-token age', chains: 'Chain count', ageKnown: 'Age known flag', ch: '7-day growth' };
+    var terms = [['Intercept', coef[0]]];
+    spec.forEach(function (k, idx) { terms.push([vlabels[k] || k, coef[1 + idx] * row.f[k]]); });
     var off = 0;
     vm.offsets.forEach(function (o) { if (o[0] === row.category) off = o[1]; });
-    var sum = coef[0] + coef[1] * row.f.lt + coef[2] * row.f.age + coef[3] * row.f.chains + coef[4] * row.f.ageKnown + off;
+    var sum = coef[0] + off;
+    spec.forEach(function (k, idx) { sum += coef[1 + idx] * row.f[k]; });
     var oterms = [['Intercept', om.coef[0]], ['No-token age', om.coef[1] * row.f.age],
       ['Size (lt)', om.coef[2] * row.f.lt], ['7-day growth', om.coef[3] * row.f.ch],
-      ['Family flag', om.coef[4] * row.f.fam]];
+      ['Family flag', om.coef[4] * row.f.fam], ['Family count', om.coef[5] * row.f.famN],
+      ['Age²', om.coef[6] * row.f.age2]];
     var enc = 0;
     om.enc.forEach(function (o) { if (o[0] === row.category) enc = o[1]; });
-    var logit = om.coef[0] + om.coef[1] * row.f.age + om.coef[2] * row.f.lt + om.coef[3] * row.f.ch + om.coef[4] * row.f.fam + om.coef[5] * enc;
+    var logit = om.coef[0] + om.coef[1] * row.f.age + om.coef[2] * row.f.lt + om.coef[3] * row.f.ch + om.coef[4] * row.f.fam + om.coef[5] * row.f.famN + om.coef[6] * row.f.age2 + om.coef[7] * enc;
     var recomp = refit.bySlug[row.slug];
     var recompNote = recomp != null && Math.abs(recomp - row.implied) / Math.max(1, row.implied) < 0.01
       ? 'Recomputed in your browser: $' + Math.round(recomp).toLocaleString('en-US') + ' — matches.'
@@ -329,7 +331,7 @@
       '</tbody></table>' +
       '<table style="margin-top:10px"><thead><tr><th>Odds term</th><th class="num">logit</th></tr></thead><tbody>' +
       oterms.map(function (t) { return '<tr><td>' + t[0] + '</td><td class="num">' + t[1].toFixed(3) + '</td></tr>'; }).join('') +
-      '<tr><td>Category rate (' + esc(row.category) + ')</td><td class="num">' + (om.coef[5] * enc).toFixed(3) + '</td></tr>' +
+      '<tr><td>Category rate (' + esc(row.category) + ')</td><td class="num">' + (om.coef[7] * enc).toFixed(3) + '</td></tr>' +
       '<tr><td><b>Logit → odds</b></td><td class="num"><b>' + logit.toFixed(3) + ' → ' + pct(row.odds) + '</b></td></tr>' +
       '</tbody></table></div>' +
       '<div class="card farmcard"><h3>Farm verdict: <span class="verdict ' + verdictClass(f.verdict) + '">' + f.verdict + '</span></h3>' +
@@ -398,7 +400,7 @@
       '<h2>Value model — Huber regression of log10(market cap)</h2>' +
       '<p class="lede">Fitted on ' + D.valueHead.n + ' priced peers. Out-of-fold miss ×' + D.valueHead.miss.toFixed(2) +
       ' · RMSE ' + D.valueHead.rmse.toFixed(3) + ' · within ×4 ' + Math.round(D.valueHead.within4 * 100) +
-      '% · walk-forward miss ×' + D.valueHead.wfMiss.toFixed(2) + ' (dated peers only, 4 expanding windows). ' +
+      '% · walk-forward miss ×' + D.valueHead.wfMiss.toFixed(2) + ' (dated peers only, per-peer expanding window: each peer predicted from every peer listed before it, n=' + D.valueHead.wfN + '). ' +
       'Residual bands: P25–P75 covers ' + Math.round(D.bands.cov50 * 100) + '%, P10–P90 covers ' +
       Math.round(D.bands.cov80 * 100) + '% of real caps. Kept rule: a term stays when it cuts the out-of-fold median miss AND lifts the within-×4 share AND improves walk-forward — RMSE is printed alongside, never hidden.</p>' +
       '<table class="court"><thead><tr><th>Term</th><th class="num">OOF miss</th><th class="num">RMSE</th><th class="num">Within ×4</th><th class="num">WF miss</th></tr></thead><tbody>' +
