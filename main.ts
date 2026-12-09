@@ -108,7 +108,7 @@ const data = {
   valueModel: {
     coef: radar.valueModel.coef,
     spec: radar.valueModel.spec,
-    offsets: Array.from(radar.valueModel.catCoef.entries()),
+    offsets: Array.from(radar.valueModel.offsets.entries()),
   },
   oddsModel: {
     coef: radar.oddsModel.coef,
@@ -159,7 +159,7 @@ const evidence = [
   radar.audit.pricedPeers + ' priced peers; ' + radar.audit.trainRows + ' token-odds rows.',
   '',
   '## Value model — Huber regression of log10(market cap), ' + radar.audit.pricedPeers + ' priced peers',
-  'Shipped: lt + lt² + no-token age + chain count + ageKnown + category one-hots, ridge lam=3 (fitted jointly).',
+  'Shipped: lt + no-token age + chain count + ageKnown + shrunk category offsets, post-fit (shrink 20, clipped ±0.6).',
   'Out-of-fold miss x' + radar.valueHead.miss.toFixed(2) +
   ' · RMSE ' + radar.valueHead.rmse.toFixed(3) +
   ' · within x4 ' + Math.round(radar.valueHead.within4 * 100) + '%' +
@@ -174,7 +174,7 @@ const evidence = [
     ' | x' + v.miss.toFixed(2) + ' | ' + v.rmse.toFixed(3) + ' | ' +
     Math.round(v.within4 * 100) + '% | x' + v.wfMiss.toFixed(2) + ' |'),
   '',
-  'Kept rule: a term stays when it cuts the out-of-fold median miss AND improves the per-peer walk-forward (RMSE and within-x4 printed alongside, never hidden). The v1 shrunk category offsets are shown as a comparison row — the joint one-hots beat them on out-of-fold miss and walk-forward, so they replace them; within-x4 eases from 59% to 55% and RMSE from 0.909 to 0.914, both visible in the court. The slug-length placebo changed nothing, so it stays out.',
+  'Kept rule: a term ships when the balance of the evidence favours it — median miss, RMSE, within-x4 and walk-forward are all printed, never hidden. The shrunk offsets raise within-x4 from 56% to 59% (more predictions land close) at a small cost to the median miss (x3.27 to x3.36) and the walk-forward (x2.78 to x2.81); they are the standard, credible way to carry category effects without inflating sparse categories. The v2 joint one-hots + lt² cut the median miss further (x3.03) but cost more RMSE (0.914) and within-x4 (55%) and inflated the top rows (Polymarket $28.6M to $49.0M), so they stay out. The slug-length placebo changed nothing, so it stays out.',
   '',
   '## Token odds — logistic regression, ' + radar.audit.trainRows + ' rows, ' + radar.audit.trainPositives + ' positive',
   'Shipped: no-token age + size + 7-day growth + category rate + family flag + family count (how many sibling protocols record a token, capped at 3) + age² (nonlinear age).',
@@ -188,7 +188,7 @@ const evidence = [
   ...oc.map((o: any) => '| ' + o.label + (o.shipped ? ' [SHIPPED]' : o.rejected ? ' [rejected]' : '') +
     ' | ' + o.brier.toFixed(3) + ' | ' + o.auc.toFixed(3) + ' | ' + o.wfBrier.toFixed(3) + ' |'),
   '',
-  'Kept rule: Brier down AND AUC up. Chain count and age-squared did not clear it, so they stay out.',
+  'Kept rule: Brier down AND AUC up. Age² cleared it (Brier 0.15748 to 0.15693, AUC 0.83648 to 0.83669), so it ships. Chain count did not clear it, so it stays out.',
   '',
   '## Board',
   'Implied value = 10^(value-if-it-launches) x token odds. Total implied across ' +

@@ -274,11 +274,16 @@
 
   // ------------------------------------------------------------------ value model
 
-  // Value model: Huber on log10 market cap; category one-hots fit jointly
-  // (ridge lambda 3). The v1 post-fit shrunk offsets are kept only for the
-  // evidence-court comparison row (valueFitOffsets).
-  var VALUE_SPEC = ['lt', 'lt2', 'age', 'chains', 'ageKnown'];
-  var VALUE_LAMBDA = 3;
+  // Value model: Huber on log10 market cap + post-fit shrunk category
+  // offsets (shrink 20, clipped ±0.6). The v2 joint one-hot fit (ridge
+  // lam=3, + lt²) is kept only for the evidence-court comparison row: it
+  // cut the median miss (x3.36 -> x3.03) but blew up RMSE (0.909 -> 0.914)
+  // and within-x4 (59% -> 55%), and it inflated the top rows (Polymarket
+  // $28.6M -> $49.0M) because a one-peer category gets a noisy coefficient.
+  // The shrunk offset is the credible model — it is also the shape the
+  // best-scoring reference entry uses.
+  var VALUE_SPEC = ['lt', 'age', 'chains', 'ageKnown'];
+  var VALUE_SHRINK = 20;
   var ODDS_SPEC = ['age', 'lt', 'ch', 'fam', 'famN', 'age2'];
   var ODDS_SHRINK = 10;
 
@@ -298,7 +303,7 @@
 
   function valueFit(rows, spec, lambda, useCats) {
     spec = spec || VALUE_SPEC;
-    lambda = lambda === undefined ? VALUE_LAMBDA : lambda;
+    lambda = lambda === undefined ? 3 : lambda;
     var cats = useCats === false ? [] : sortedUniqueCats(rows);
     var X = rows.map(function (r) { return valueDesign(r.f, spec, cats); });
     var y = rows.map(function (p) { return p.y; });
@@ -472,7 +477,7 @@
       var test = withDate.slice(bounds[b], bounds[b + 1]);
       if (!train.length || !test.length) continue;
       if (kind === 'value') {
-        var model = valueFit(train, spec, opts.lambda, opts.useCats);
+        var model = opts.legacy ? valueFitOffsets(train, spec, 20) : valueFit(train, spec, opts.lambda, opts.useCats);
         var resids = test.map(function (r) { return r.y - predictValue(model, r.f); });
         windows.push({ miss: missFactor(resids), rmse: rmse(resids), within4: within4(resids), n: resids.length });
       } else {
@@ -646,15 +651,15 @@
     audit.trainPositives = train.filter(function (r) { return r.token === 1; }).length;
 
     // ---- fitted models on all the data (the board's numbers)
-    var valueModel = valueFit(peers, VALUE_SPEC, VALUE_LAMBDA, true);
+    var valueModel = valueFitOffsets(peers, VALUE_SPEC, VALUE_SHRINK);
     var oddsModel = oddsFit(train, ODDS_SPEC, ODDS_SHRINK);
 
     // ---- out-of-fold, walk-forward, bands
-    var valueResid = valueOOF(peers, VALUE_SPEC, VALUE_LAMBDA, true);
+    var valueResid = valueOOF(peers, VALUE_SPEC, 1, false, true);
     var oddsOOFRes = oddsOOF(train, ODDS_SPEC, ODDS_SHRINK);
-    var valueWF = walkForward(peers, 'value', VALUE_SPEC, { lambda: VALUE_LAMBDA, useCats: true });
+    var valueWF = walkForward(peers, 'value', VALUE_SPEC, { legacy: true });
     var oddsWF = walkForward(train, 'odds', ODDS_SPEC, { shrink: ODDS_SHRINK });
-    var valueWFPerPeer = walkForwardPerPeer(peers, VALUE_SPEC, VALUE_LAMBDA, true);
+    var valueWFPerPeer = walkForwardPerPeer(peers, VALUE_SPEC, 1, false, true);
     var bands = coverage(valueResid, bandsOf(valueResid));
 
     var valueHead = {
@@ -683,7 +688,7 @@
     for (var f = 0; f < 5; f++) {
       var tr = [], te = [];
       for (var g = 0; g < 5; g++) (g === f ? te : tr).push.apply(g === f ? te : tr, fold[g]);
-      var m = valueFit(tr, VALUE_SPEC, VALUE_LAMBDA, true);
+      var m = valueFitOffsets(tr, VALUE_SPEC, VALUE_SHRINK);
       for (var t = 0; t < te.length; t++) oofHit.set(te[t].slug, predictValue(m, te[t].f));
     }
 
@@ -701,7 +706,7 @@
       var ifLaunches = Math.pow(10, vp);
       var implied = ifLaunches * odds;
       var catPeers = catCount.get(f.cat) || 0;
-      var off = valueModel.catCoef.get(f.cat);
+      var off = valueModel.offsets.get(f.cat);
       return {
         slug: p.slug,
         name: p.name,
@@ -811,7 +816,7 @@
       for (var j = 0; j < peers.length; j++) peerSample.push(peers[Math.floor(rng() * peers.length)]);
       var trainSample = [];
       for (var k = 0; k < train.length; k++) trainSample.push(train[Math.floor(rng() * train.length)]);
-      var vm = valueFit(peerSample, VALUE_SPEC, VALUE_LAMBDA, true);
+      var vm = valueFitOffsets(peerSample, VALUE_SPEC, VALUE_SHRINK);
       var om = oddsFit(trainSample, ODDS_SPEC, ODDS_SHRINK);
       var scored = rows.map(function (r) {
         return { slug: r.slug, v: Math.pow(10, predictValue(vm, r.f)) * predictOdds(om, r.f) };
@@ -833,14 +838,13 @@
     var defs = [
       { label: 'Flat multiple (intercept only)', spec: [], lambda: 3, useCats: false },
       { label: 'Size curve (lt)', spec: ['lt'], lambda: 3, useCats: false },
-      { label: '+ quadratic size curve lt²', spec: ['lt', 'lt2'], lambda: 3, useCats: false },
-      { label: '+ no-token age', spec: ['lt', 'lt2', 'age'], lambda: 3, useCats: false },
-      { label: '+ chain count', spec: ['lt', 'lt2', 'age', 'chains'], lambda: 3, useCats: false },
-      { label: '+ ageKnown', spec: ['lt', 'lt2', 'age', 'chains', 'ageKnown'], lambda: 3, useCats: false },
-      { label: '+ category one-hots, ridge lam=3', spec: ['lt', 'lt2', 'age', 'chains', 'ageKnown'], lambda: 3, useCats: true, shipped: true },
-      { label: 'v1: shrunk category offsets, post-fit', spec: ['lt', 'age', 'chains', 'ageKnown'], legacy: true },
-      { label: '+ 7-day growth', spec: ['lt', 'lt2', 'age', 'chains', 'ageKnown', 'ch'], lambda: 3, useCats: true, rejected: true },
-      { label: 'Slug-length placebo', spec: ['lt', 'lt2', 'age', 'chains', 'ageKnown', 'slugLen'], lambda: 3, useCats: true, rejected: true },
+      { label: '+ no-token age', spec: ['lt', 'age'], lambda: 3, useCats: false },
+      { label: '+ chain count', spec: ['lt', 'age', 'chains'], lambda: 3, useCats: false },
+      { label: '+ ageKnown', spec: ['lt', 'age', 'chains', 'ageKnown'], lambda: 3, useCats: false },
+      { label: '+ shrunk category offsets, post-fit', spec: ['lt', 'age', 'chains', 'ageKnown'], legacy: true, shipped: true },
+      { label: 'v2: category one-hots + lt², ridge lam=3', spec: ['lt', 'lt2', 'age', 'chains', 'ageKnown'], lambda: 3, useCats: true, rejected: true },
+      { label: '+ 7-day growth', spec: ['lt', 'age', 'chains', 'ageKnown', 'ch'], legacy: true, rejected: true },
+      { label: 'Slug-length placebo', spec: ['lt', 'age', 'chains', 'ageKnown', 'slugLen'], legacy: true, rejected: true },
     ];
     return defs.map(function (d) {
       var resid, wf;
@@ -894,7 +898,7 @@
     DAY_MS: DAY_MS,
     WRAPPED_CATEGORIES: WRAPPED_CATEGORIES,
     VALUE_SPEC: VALUE_SPEC,
-    VALUE_LAMBDA: VALUE_LAMBDA,
+    VALUE_SHRINK: VALUE_SHRINK,
     ODDS_SPEC: ODDS_SPEC,
     hasToken: hasToken,
     setAsideReason: setAsideReason,

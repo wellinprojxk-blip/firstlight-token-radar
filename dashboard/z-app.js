@@ -23,7 +23,7 @@
   // ---------------------------------------------------------------- refit (integrity)
   var refit = { ok: false, total: 0, checksum: '', within1: 0, bySlug: {} };
   try {
-    var vm = M.valueFit(D.peers, M.VALUE_SPEC, M.VALUE_LAMBDA, true);
+    var vm = M.valueFitOffsets(D.peers, M.VALUE_SPEC, M.VALUE_SHRINK);
     var om = M.oddsFit(D.train, M.ODDS_SPEC, 10);
     var total = 0, within = 0;
     var parts = [];
@@ -446,7 +446,7 @@
     for (var f = 0; f < 5; f++) {
       var tr = [], te = [];
       for (var g = 0; g < 5; g++) (g === f ? te : tr).push.apply(g === f ? te : tr, folds[g]);
-      var m = M.valueFit(tr, M.VALUE_SPEC, 20);
+      var m = M.valueFitOffsets(tr, M.VALUE_SPEC, M.VALUE_SHRINK);
       te.forEach(function (p) { oof[p.slug] = M.predictValue(m, p.f); });
     }
     $('liveBody').innerHTML = D.peers.slice().sort(function (a, b) { return b.mcap - a.mcap; }).map(function (p) {
