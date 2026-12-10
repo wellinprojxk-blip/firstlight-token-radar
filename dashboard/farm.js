@@ -41,7 +41,8 @@
     if (v == null || isNaN(v)) return '$0';
     var a = Math.abs(v);
     var s;
-    if (a >= 1000000) s = '$' + (v / 1000000).toFixed(1) + 'M';
+    if (a >= 1000000000) s = '$' + (v / 1000000000).toFixed(2) + 'B';
+    else if (a >= 1000000) s = '$' + (v / 1000000).toFixed(1) + 'M';
     else if (a >= 1000) s = '$' + (v / 1000).toFixed(1) + 'k';
     else if (a >= 100) s = '$' + Math.round(v);
     else s = '$' + v.toFixed(2);
@@ -75,13 +76,15 @@
     return map[cat] || 'use the main action its own docs describe first';
   }
 
-  function economics(row, impliedRaw, position) {
+  function economics(row, impliedRaw, position, dropShare, weeks) {
     position = position === undefined ? POSITION : position;
+    dropShare = dropShare === undefined ? DROP_SHARE : dropShare;
+    weeks = weeks === undefined ? WEEKS : weeks;
     var cc = cheapestChain(row.chains);
-    var drop = impliedRaw * DROP_SHARE * position / Math.max(1, row.tvl);
+    var drop = impliedRaw * dropShare * position / Math.max(1, row.tvl);
     var fees = cc.fee * TXNS;
     var net = drop - fees;
-    var carry = position * CARRY_RATE * WEEKS / 52;
+    var carry = position * CARRY_RATE * weeks / 52;
     var netAfterCarry = net - carry;
     var netPerHour = net / HANDS_H;
     var verdict, waitReason = null;
@@ -109,8 +112,8 @@
       netPerHour: netPerHour,
       verdict: verdict,
       waitReason: waitReason,
-      weeks: WEEKS,
-      dropShare: DROP_SHARE,
+      weeks: weeks,
+      dropShare: dropShare,
     };
   }
 
@@ -156,11 +159,11 @@
     if (farm.verdict === 'WAIT') {
       out.push('WAIT — do not enter this week: ' + farm.waitReason + ' Enter only once the 7-day change is back above -20%.');
     }
-    out.push('Day 1 — fresh wallet on ' + chain + ' (cheapest chain here). Keep it separate from your main funds; it holds this farm only.');
-    out.push('Verify the protocol on its DefiLlama page (' + row.slug + ') and its official app, using only links it publishes. Never trust a link from a DM or a search ad.');
-    out.push('Fund the position: ' + pos + ' plus a gas buffer on ' + chain + '. Keep the buffer separate so a fee spike never touches the position.');
+    out.push('Day 1 — fresh wallet on ' + chain + ' (cheapest chain here), separate from your main funds; it holds this farm only.');
+    out.push('Verify the protocol on its DefiLlama page (' + row.slug + ') and its official app, using its own links. Never trust a link from a DM or a search ad.');
+    out.push('Fund the position: ' + pos + ' plus a gas buffer on ' + chain + ', kept separate so a fee spike never touches the position.');
     out.push('Enter at plan size: ' + categoryAction(row.category) + '. Do it once, at the full plan size, from the fresh wallet.');
-    out.push('Weekly x' + WEEKS + ' — one qualifying action a week, same wallet, and log the date. Consistency is the whole edge; a single week is worth nothing on its own.');
+    out.push('Weekly x' + WEEKS + ' — one qualifying action a week, same wallet, log the date. Consistency is the whole edge.');
     if (row.tvl >= 500000000) {
       out.push('Big-TVL note: this protocol is already large (' + fmtUsd(row.tvl) + ' TVL), so the modelled drop per dollar is small — consistency beats size here; do not chase it with a bigger position.');
     }

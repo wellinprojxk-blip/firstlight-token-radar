@@ -44,11 +44,11 @@
     'model refitted in your browser · no network';
   $('footSnap').textContent = D.asOf + ' (' + D.source + ')';
   var kpis = [
-    { v: '×' + D.valueHead.miss.toFixed(2), l: 'Value miss, out-of-fold (' + D.valueHead.n + ' clean comps)', c: 'amber' },
-    { v: '~' + Math.round(D.bands.cov50 * 100) + '% / ' + Math.round(D.bands.cov80 * 100) + '%', l: 'Range honesty: P25–P75 / P10–P90', c: '' },
-    { v: D.oddsHead.brier.toFixed(3) + ' / ' + D.oddsHead.auc.toFixed(3), l: 'Token odds: Brier / AUC, out-of-fold', c: 'teal' },
-    { v: String(D.valueCourt.filter(function (x) { return x.shipped; }).length + D.oddsCourt.filter(function (x) { return x.shipped; }).length) + ' kept', l: 'Terms kept after out-of-fold + walk-forward tests', c: '' },
-    { v: String(D.verdictCounts['Farm now'] || 0) + ' of ' + D.rows.length, l: 'Worth farming now (net/hour ≥ $50, net beats carry)', c: 'teal' },
+    { v: '×' + D.valueHead.miss.toFixed(2), l: 'Value miss, out-of-fold (' + D.valueHead.n + ' comps)', c: 'amber' },
+    { v: '~' + Math.round(D.bands.cov50 * 100) + '% / ' + Math.round(D.bands.cov80 * 100) + '%', l: 'Range honesty P25–P75 / P10–P90', c: '' },
+    { v: D.oddsHead.brier.toFixed(3) + ' / ' + D.oddsHead.auc.toFixed(3), l: 'Token odds Brier / AUC', c: 'teal' },
+    { v: String(D.valueCourt.filter(function (x) { return x.shipped; }).length + D.oddsCourt.filter(function (x) { return x.shipped; }).length) + ' kept', l: 'Terms kept after out-of-fold + walk-forward', c: '' },
+    { v: String(D.verdictCounts['Farm now'] || 0) + ' of ' + D.rows.length, l: 'Worth farming now at the $7.5k plan (net/h ≥ $50)', c: 'teal' },
     { v: a.watchlist + '/' + a.watchlist, l: 'Watchlist covered', c: 'amber' },
   ];
   $('kpis').innerHTML = kpis.map(function (k) {
@@ -71,17 +71,20 @@
     '<span style="width:' + (ranked / a.total * 100) + '%;background:#d97706"></span>' +
     '<span style="width:' + (live / a.total * 100) + '%;background:#0e7490"></span>' +
     '<span style="width:' + (aside / a.total * 100) + '%;background:#9ca3af"></span></div>' +
-    a.total + ' protocols = <b>' + ranked + ' ranked</b> (amber) + <b>' + live +
+    a.total + ' protocols = <b>' + ranked + ' ranked</b> (' + a.watchlist + ' watchlist, ' + a.offListFloor +
+    ' off-list ≥ $50M, ' + a.early + ' early) + <b>' + live +
     ' live-token</b> (teal) + <b>' + aside + ' set aside</b> (grey: wrapped / staked / bridged / versioned / exchange-branded). ' +
-    'Never ranked, largest first: ' + D.neverRanked.map(function (n) { return esc(n.name); }).join(', ') + '.';
+    'Never ranked, largest first: ' + D.neverRanked.map(function (n) { return esc(n.name) + ' ' + fmtUsd(n.tvl); }).join(', ') + '.';
   $('route').innerHTML = '<b>This week&rsquo;s route</b> — top 5 Farm now by net/hour: ' +
     D.weeklyRoute.map(function (w) {
       return '#' + w.rank + ' ' + esc(w.name) + ' ($' + w.netPerHour + '/h on ' + esc(w.chain) + ')';
     }).join(' &middot; ') + '.';
+  $('courts').innerHTML = D.courtsHtml;
 
   var state = {
     tab: 'board', verdict: 'All', tier: 'All', q: '', cat: 'All', chain: 'All',
-    sort: 'rank', evidence: true, compare: [], detail: null,
+    sort: 'rank', evidence: true, detail: null,
+    plan: { pos: 7500, share: 0.075, weeks: 12 },
   };
   var cats = Array.from(new Set(D.rows.map(function (r) { return r.category; }))).sort();
   var chains = Array.from(new Set(D.rows.reduce(function (acc, r) { return acc.concat(r.chains); }, []))).sort();
@@ -111,17 +114,33 @@
     return v === 'Farm now' ? 'farm' : v === 'WAIT' ? 'wait' : v === 'Marginal' ? 'marginal' : 'skip';
   }
 
+  // Live farm plan: the sliders re-price every row's verdict and net/hour
+  // from the same economics the build uses; defaults reproduce board.json.
+  function lf(r) { return F.economics(r, r.implied, state.plan.pos, state.plan.share, state.plan.weeks); }
+  function liveCounts() {
+    var vc = {};
+    D.rows.forEach(function (r) { var v = lf(r).verdict; vc[v] = (vc[v] || 0) + 1; });
+    return vc;
+  }
+  function syncPills() {
+    var vc = liveCounts();
+    Array.prototype.forEach.call($('controls').querySelectorAll('.pill'), function (b) {
+      var p = b.getAttribute('data-v');
+      b.textContent = p + ' (' + (p === 'All' ? D.rows.length : (vc[p] || 0)) + ')';
+    });
+  }
+  function applyPlan() { renderBoard(); syncPills(); }
+
   function renderBoard() {
     var rows = filteredRows();
     var tb = $('boardBody');
     tb.innerHTML = rows.map(function (r) {
+      var f = lf(r);
       var range = r.lo80 > r.lo50 && r.hi80 > r.lo80
         ? '<span class="rangebar"><i style="left:' + Math.round((r.lo50 - r.lo80) / (r.hi80 - r.lo80) * 100) +
           '%;width:' + Math.max(4, Math.round((r.hi50 - r.lo50) / (r.hi80 - r.lo80) * 100)) + '%"></i></span>'
         : '';
-      var checked = state.compare.indexOf(r.slug) >= 0 ? ' checked' : '';
       return '<tr data-slug="' + esc(r.slug) + '">' +
-        '<td><input type="checkbox" class="cmp" data-slug="' + esc(r.slug) + '"' + checked + ' title="Compare"></td>' +
         '<td><b>#' + r.rank + '</b><span class="sub">#' + r.rankRange[0] + '–' + r.rankRange[1] + '</span></td>' +
         '<td><b>' + esc(r.name) + '</b><span class="badge ' + r.confidence + '">' + r.confidence + '</span>' +
         (r.watchlist ? '<span class="sub">watchlist · ' + esc(r.category) + '</span>' : '<span class="sub">' + esc(r.category) + '</span>') + '</td>' +
@@ -130,30 +149,30 @@
         '<td><span class="oddsbar"><i style="width:' + Math.round(r.odds * 100) + '%"></i></span>' + pct(r.odds) + '</td>' +
         '<td class="num">' + fmtUsd(r.ifLaunches) + '</td>' +
         '<td class="num"><b>' + fmtUsd(r.implied) + '</b><span class="sub">' + range + fmtUsd(r.lo50) + '–' + fmtUsd(r.hi50) + '</span></td>' +
-        '<td><span class="verdict ' + verdictClass(r.farm.verdict) + '">' + r.farm.verdict + '</span>' +
-        '<span class="sub">net ' + fmtMoney(r.farm.net) + ' after fees</span></td>' +
-        '<td class="num">' + fmtMoney(r.farm.netPerHour) + '/h</td></tr>';
+        '<td><span class="verdict ' + verdictClass(f.verdict) + '">' + f.verdict + '</span>' +
+        '<span class="sub">net ' + fmtMoney(f.net) + ' after fees</span></td>' +
+        '<td class="num">' + fmtMoney(f.netPerHour) + '/h</td></tr>';
     }).join('');
     $('boardCount').textContent = 'Showing ' + rows.length + ' of ' + D.rows.length +
       ' · total implied $' + Math.round(D.totalImplied).toLocaleString('en-US') +
-      ' · click a row for detail · tick up to 3 rows to compare.';
+      ' · click a row for detail.';
     var mg = $('marginals');
     if (state.verdict === 'Farm now') {
       mg.style.display = '';
-      var marg = D.rows.filter(function (r) { return r.farm.verdict === 'Marginal'; })
-        .sort(function (a, b) { return b.farm.netPerHour - a.farm.netPerHour; }).slice(0, 3);
+      var marg = D.rows.filter(function (r) { return lf(r).verdict === 'Marginal'; })
+        .sort(function (a, b) { return lf(b).netPerHour - lf(a).netPerHour; }).slice(0, 3);
       mg.innerHTML = '<b>Closest marginals</b> — the next farms if terms improve: ' + marg.map(function (r) {
-        return '#' + r.rank + ' ' + esc(r.name) + ' (' + fmtMoney(r.farm.netPerHour) + '/h, short of $50/h by ' + fmtMoney(50 - r.farm.netPerHour) + ')';
+        return '#' + r.rank + ' ' + esc(r.name) + ' (' + fmtMoney(lf(r).netPerHour) + '/h, short of $50/h by ' + fmtMoney(50 - lf(r).netPerHour) + ')';
       }).join(' · ') + '.';
     } else { mg.style.display = 'none'; mg.innerHTML = ''; }
-    renderCompare();
   }
 
   function renderControls() {
     var pills = ['All', 'Farm now', 'WAIT', 'Marginal', 'Skip'];
+    var vc = liveCounts();
     $('controls').innerHTML =
       pills.map(function (p) {
-        var n = p === 'All' ? D.rows.length : (D.verdictCounts[p] || 0);
+        var n = p === 'All' ? D.rows.length : (vc[p] || 0);
         return '<button class="pill' + (state.verdict === p ? ' active' : '') + '" data-v="' + p + '">' + p + ' (' + n + ')</button>';
       }).join('') +
       '<select id="tierSel" title="Confidence tier">' +
@@ -175,6 +194,10 @@
         return '<option value="' + o[0] + '"' + (state.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
       }).join('') + '</select>' +
       '<button class="btn" id="resetBtn">Reset</button>' +
+      '<label class="sl">Plan <input type="range" id="planPos" min="1000" max="15000" step="500" value="' + state.plan.pos + '"><b id="planPosV">$' + (state.plan.pos / 1000) + 'k</b></label>' +
+      '<label class="sl">Drop <input type="range" id="planShare" min="3" max="15" step="0.5" value="' + (state.plan.share * 100) + '"><b id="planShareV">' + (state.plan.share * 100) + '%</b></label>' +
+      '<label class="sl">Weeks <input type="range" id="planWeeks" min="4" max="26" step="1" value="' + state.plan.weeks + '"><b id="planWeeksV">' + state.plan.weeks + 'wk</b></label>' +
+      '<button class="btn" id="csvBtn">CSV</button><button class="btn" id="jsonBtn">JSON</button>' +
       '<button class="btn evidence-toggle" id="evBtn">' + (state.evidence ? 'Hide evidence' : 'Show evidence') + '</button>';
     Array.prototype.forEach.call($('controls').querySelectorAll('.pill'), function (b) {
       b.addEventListener('click', function () { state.verdict = b.getAttribute('data-v'); renderControls(); renderBoard(); });
@@ -186,6 +209,7 @@
     $('sortSel').addEventListener('change', function (e) { state.sort = e.target.value; renderBoard(); });
     $('resetBtn').addEventListener('click', function () {
       state.verdict = 'All'; state.tier = 'All'; state.q = ''; state.cat = 'All'; state.chain = 'All'; state.sort = 'rank';
+      state.plan = { pos: 7500, share: 0.075, weeks: 12 };
       renderControls(); renderBoard();
     });
     $('evBtn').addEventListener('click', function () {
@@ -193,28 +217,16 @@
       ['integrity', 'accounting', 'route'].forEach(function (id) { $(id).style.display = state.evidence ? '' : 'none'; });
       this.textContent = state.evidence ? 'Hide evidence' : 'Show evidence';
     });
-  }
-
-  function renderCompare() {
-    var box = $('compare');
-    var sel = D.rows.filter(function (r) { return state.compare.indexOf(r.slug) >= 0; });
-    if (sel.length < 2) { box.innerHTML = ''; return; }
-    var metrics = [
-      ['Rank', function (r) { return '#' + r.rank + ' (#' + r.rankRange[0] + '–' + r.rankRange[1] + ')'; }],
-      ['Implied value', function (r) { return fmtUsd(r.implied) + ' (' + fmtUsd(r.lo50) + '–' + fmtUsd(r.hi50) + ')'; }],
-      ['Token odds', function (r) { return pct(r.odds); }],
-      ['If it launches', function (r) { return fmtUsd(r.ifLaunches); }],
-      ['TVL', function (r) { return fmtUsd(r.tvl); }],
-      ['No-token age', function (r) { return ageText(r.ageDays); }],
-      ['Farm verdict', function (r) { return r.farm.verdict; }],
-      ['Net / hour', function (r) { return fmtMoney(r.farm.netPerHour) + '/h'; }],
-      ['Cheapest chain', function (r) { return esc(r.farm.chain); }],
-    ];
-    box.innerHTML = '<h3>Compare</h3><table><thead><tr><th></th>' +
-      sel.map(function (r) { return '<th>' + esc(r.name) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      metrics.map(function (m) {
-        return '<tr><td><b>' + m[0] + '</b></td>' + sel.map(function (r) { return '<td>' + m[1](r) + '</td>'; }).join('') + '</tr>';
-      }).join('') + '</tbody></table>';
+    $('planPos').addEventListener('input', function (e) { state.plan.pos = +e.target.value; $('planPosV').textContent = '$' + (state.plan.pos / 1000) + 'k'; applyPlan(); });
+    $('planShare').addEventListener('input', function (e) { state.plan.share = +e.target.value / 100; $('planShareV').textContent = e.target.value + '%'; applyPlan(); });
+    $('planWeeks').addEventListener('input', function (e) { state.plan.weeks = +e.target.value; $('planWeeksV').textContent = e.target.value + 'wk'; applyPlan(); });
+    function dl(n, t) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' })); a.download = n; a.click(); }
+    $('csvBtn').addEventListener('click', function () {
+      var s = 'rank,protocol,tvl,odds,if_launches,implied,verdict,net_per_hour\n';
+      D.rows.forEach(function (r) { var f = lf(r); s += r.rank + ',"' + r.name + '",' + r.tvl + ',' + r.odds.toFixed(3) + ',' + r.ifLaunches + ',' + r.implied + ',' + f.verdict + ',' + f.netPerHour.toFixed(2) + '\n'; });
+      dl('firstlight-board.csv', s);
+    });
+    $('jsonBtn').addEventListener('click', function () { dl('firstlight-board.json', JSON.stringify(D.rows)); });
   }
 
   function scatterSvg(row) {
@@ -351,32 +363,19 @@
   }
 
   function renderModel() {
-    var vc = D.valueCourt, oc = D.oddsCourt;
     $('modelView').innerHTML =
       '<h2>Value model — Huber regression of log10(market cap)</h2>' +
       '<p class="lede">Fitted on ' + D.valueHead.n + ' clean comps (' + D.audit.pricedPeers + ' priced peers; ' + D.audit.setAsidePeers + ' set aside as non-comps, mcap/TVL outside [0.05, 10] — named in 00-evidence.md). Out-of-fold miss ×' + D.valueHead.miss.toFixed(2) +
       ' · RMSE ' + D.valueHead.rmse.toFixed(3) + ' · within ×4 ' + Math.round(D.valueHead.within4 * 100) +
       '% · walk-forward miss ×' + D.valueHead.wfMiss.toFixed(2) + ' (per-peer expanding, n=' + D.valueHead.wfN + '). ' +
       'Bands: P25–P75 covers ' + Math.round(D.bands.cov50 * 100) + '%, P10–P90 covers ' +
-      Math.round(D.bands.cov80 * 100) + '% of real caps. Kept rule: a term stays when it cuts the out-of-fold median miss AND lifts within-×4 AND improves walk-forward.</p>' +
-      '<table class="court"><thead><tr><th>Term</th><th class="num">OOF miss</th><th class="num">RMSE</th><th class="num">Within ×4</th><th class="num">WF miss</th></tr></thead><tbody>' +
-      vc.map(function (v) {
-        return '<tr class="' + (v.shipped ? 'shipped' : v.rejected ? 'rejected' : '') + '"><td>' + esc(v.label) +
-          (v.shipped ? ' — SHIPPED' : v.rejected ? ' — rejected' : '') + (v.note ? ' — ' + esc(v.note) : '') + '</td><td class="num">×' + v.miss.toFixed(2) +
-          '</td><td class="num">' + v.rmse.toFixed(3) + '</td><td class="num">' + Math.round(v.within4 * 100) +
-          '%</td><td class="num">×' + v.wfMiss.toFixed(2) + '</td></tr>';
-      }).join('') + '</tbody></table>' +
+      Math.round(D.bands.cov80 * 100) + '%. Kept rule: cuts OOF miss AND lifts within-×4 AND improves walk-forward.</p>' +
       '<h2>Token odds — logistic regression</h2>' +
       '<p class="lede">Fitted on ' + D.oddsHead.n + ' rows (' + D.oddsHead.pos + ' record a token). Out-of-fold AUC ' +
       D.oddsHead.auc.toFixed(3) + ' · Brier ' + D.oddsHead.brier.toFixed(3) + ' (base rate ' +
       D.oddsHead.baseBrier.toFixed(3) + ') · walk-forward AUC ' + D.oddsHead.wfAuc.toFixed(3) +
       ' · Brier ' + D.oddsHead.wfBrier.toFixed(3) + '. Kept rule: Brier down AND AUC up.</p>' +
-      '<table class="court"><thead><tr><th>Term</th><th class="num">OOF Brier</th><th class="num">OOF AUC</th><th class="num">WF Brier</th></tr></thead><tbody>' +
-      oc.map(function (o) {
-        return '<tr class="' + (o.shipped ? 'shipped' : o.rejected ? 'rejected' : '') + '"><td>' + esc(o.label) +
-          (o.shipped ? ' — SHIPPED' : o.rejected ? ' — rejected' : '') + '</td><td class="num">' + o.brier.toFixed(3) +
-          '</td><td class="num">' + o.auc.toFixed(3) + '</td><td class="num">' + o.wfBrier.toFixed(3) + '</td></tr>';
-      }).join('') + '</tbody></table>' +
+      D.courtsHtml +
       '<h2>Calibration — out-of-fold odds, quintiles</h2>' +
       '<table class="court"><thead><tr><th>Predicted odds</th><th class="num">n</th><th class="num">Predicted</th><th class="num">Actually recorded</th></tr></thead><tbody>' +
       D.calibration.map(function (c, i) {
@@ -439,19 +438,6 @@
   $('backBtn').addEventListener('click', hideDetail);
   $('ledgerSearch').addEventListener('input', renderLedger);
   $('boardTable').addEventListener('click', function (e) {
-    var cb = e.target.closest('.cmp');
-    if (cb) {
-      var slug = cb.getAttribute('data-slug');
-      var i = state.compare.indexOf(slug);
-      if (cb.checked && i < 0) {
-        if (state.compare.length >= 3) { cb.checked = false; return; }
-        state.compare.push(slug);
-      } else if (!cb.checked && i >= 0) {
-        state.compare.splice(i, 1);
-      }
-      renderCompare();
-      return;
-    }
     var tr = e.target.closest('tr[data-slug]');
     if (tr) showDetail(tr.getAttribute('data-slug'));
   });

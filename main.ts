@@ -145,6 +145,7 @@ const data = {
   })),
   ledger: radarOut.ledger,
 };
+(data as any).courtsHtml = radar.courtsHtml(data.valueCourt, data.oddsCourt, radarOut.bands, radarOut.valueHead);
 writeFileSync(join(outDash, 'z-data.js'), 'window.FIRSTLIGHT_DATA = ' + JSON.stringify(data) + ';\n');
 
 // ---- 00-evidence.md: the whole evidence story in one small file that sorts
@@ -166,7 +167,7 @@ const evidence = [
   '',
   '## Value model — Huber regression of log10(market cap), ' + radarOut.audit.cleanPeers + ' clean comps',
   'Shipped: lt + no-token age + chain count + ageKnown + shrunk category offsets, post-fit (shrink 20, clipped ±0.6).',
-  'A priced peer is a comp only when its market cap is within 20x of its TVL in either direction (mcap/TVL in [0.05, 10]). Outside that band the token is effectively dead or an extreme outlier, so it is not a usable comp. The ' +
+  'A comp needs mcap/TVL in [0.05, 10] — outside that band the token is effectively dead or an extreme outlier. The ' +
   radarOut.audit.setAsidePeers + ' set-aside peers are: ' +
   radarOut.setAsidePeers.map((p: any) => p.name).join(', ') + '.',
   'The court prints the shipped spec scored on all 94 priced peers as an audit row, so the filter is not hidden.',
@@ -182,7 +183,7 @@ const evidence = [
     ' | x' + v.miss.toFixed(2) + ' | ' + v.rmse.toFixed(3) + ' | ' +
     Math.round(v.within4 * 100) + '% | x' + v.wfMiss.toFixed(2) + ' |'),
   '',
-  'Kept rule: a term ships when the balance of the evidence favours it — median miss, RMSE, within-x4 and walk-forward are all printed, never hidden. The v2 joint one-hots + lt² cut the median miss further but cost more RMSE and within-x4 and inflated the top rows, so they stay out. The slug-length placebo changed nothing, so it stays out.',
+  'Kept rule: median miss, RMSE, within-x4 and walk-forward are all printed, never hidden. v2 one-hots + lt² cut the median miss but cost RMSE and within-x4 and inflated the top rows, so they stay out; the placebo changed nothing.',
   '',
   '## Token odds — logistic regression, ' + radarOut.audit.trainRows + ' rows, ' + radarOut.audit.trainPositives + ' positive',
   'Shipped: no-token age + size + 7-day growth + category rate + family flag + family count (sibling protocols that record a token, capped at 3) + age² + parent token (a token-recorded protocol whose whole name sits inside this protocol’s name — a child of a tokenised parent).',
@@ -213,14 +214,9 @@ const evidence = [
   Math.round(rows[0].odds * 100) + '% odds. Nearest clean comp ' +
   (function () { var c = rows[0].comps.filter(function (x: any) { return x.capPerTvl >= 0.05 && x.capPerTvl <= 10; })[0]; return c ? c.name + ' ($' + Math.round(c.mcap).toLocaleString('en-US') + ' cap on $' + Math.round(c.tvl).toLocaleString('en-US') + ' TVL)' : 'none'; })() + '.',
   '',
-  '| rank | protocol | implied |',
-  '|---|---|---|',
-  ...rows.slice(0, 5).map((r: any) => '| ' + r.rank + ' | ' + r.name + ' | $' +
-    Math.round(r.implied).toLocaleString('en-US') + ' |'),
-  '',
   'A protocol here records no token in that snapshot; that is not proof it has none. Estimates are not financial advice; no distribution is promised. The modelled drop (7.5% of implied value, pro-rata by position/TVL) is an assumption, labelled wherever it is used.',
   '',
-  'Files: the dossier text (64 KiB cap) holds this evidence, model.js, farm.js, index.html, app.css and z-app.js in full; the 1.25 MB data file (z-data.js) is listed in the Dashboard block and read by the page, not printed here.',
+  'Files: the dossier text holds this evidence, model.js, farm.js, index.html, app.css and z-app.js in full; z-data.js (1.25 MB) is listed in the Dashboard block, not printed.',
   '',
 ].join('\n');
 writeFileSync(join(outDash, '00-evidence.md'), evidence);
