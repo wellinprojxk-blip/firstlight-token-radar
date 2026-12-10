@@ -101,6 +101,8 @@ const data = {
   audit: radarOut.audit,
   valueHead: radarOut.valueHead,
   oddsHead: radarOut.oddsHead,
+  calibration: radarOut.calibration,
+  cohort: radarOut.cohort,
   valueCourt: radar.valueCourt(radarOut.cleanPeers, radarOut.peers),
   oddsCourt: radar.oddsCourt(radarOut.train),
   bands: radarOut.bands,
@@ -135,7 +137,7 @@ const data = {
     farm: r.farm, steps: r.steps, comps: r.comps,
   })),
   peers: radarOut.peers.map((p: any) => ({
-    slug: p.slug, name: p.name, f: p.f, y: p.y,
+    slug: p.slug, name: p.name, f: p.f, y: p.y, oof: p.oof,
     tvl: p.tvl_usd, mcap: p.mcap_usd, listedAt: p.listedAt,
   })),
   train: radarOut.train.map((r: any) => ({
@@ -155,10 +157,10 @@ const evidence = [
   'Snapshot ' + radarOut.asOf + ' (' + radarOut.source + '). ' +
   radarOut.audit.total + ' protocols; ' + radarOut.audit.withToken + ' record a token; ' +
   radarOut.audit.rankable + ' ranked (' + radarOut.audit.watchlist + ' watchlist, ' +
-  radarOut.audit.offListFloor + ' off-list at or above the $50M floor, ' +
+  radarOut.audit.offListFloor + ' off-list ≥ $50M floor, ' +
   radarOut.audit.early + ' early below the floor); ' +
   radarOut.audit.setAsideNonToken + ' set aside as wrapped/staked/bridged/versioned; ' +
-  radarOut.audit.pricedPeers + ' priced peers; ' + radarOut.audit.cleanPeers + ' clean comps for the value model (mcap/TVL in [0.05, 10]); ' +
+  radarOut.audit.pricedPeers + ' priced peers; ' + radarOut.audit.cleanPeers + ' clean comps (mcap/TVL in [0.05, 10]); ' +
   radarOut.audit.setAsidePeers + ' priced peers set aside as non-comps (see below); ' +
   radarOut.audit.trainRows + ' token-odds rows.',
   '',
@@ -168,13 +170,11 @@ const evidence = [
   radarOut.audit.setAsidePeers + ' set-aside peers are: ' +
   radarOut.setAsidePeers.map((p: any) => p.name).join(', ') + '.',
   'The court prints the shipped spec scored on all 94 priced peers as an audit row, so the filter is not hidden.',
-  'Out-of-fold miss x' + radarOut.valueHead.miss.toFixed(2) +
+  'Headline (clean comps): OOF miss x' + radarOut.valueHead.miss.toFixed(2) +
   ' · RMSE ' + radarOut.valueHead.rmse.toFixed(3) +
   ' · within x4 ' + Math.round(radarOut.valueHead.within4 * 100) + '%' +
-  ' · walk-forward miss x' + radarOut.valueHead.wfMiss.toFixed(2) +
-  ' (per-peer expanding: each of the ' + radarOut.valueHead.wfN + ' dated peers predicted from every peer listed before it).',
-  'Bands from out-of-fold residuals: P25–P75 covers ' + Math.round(radarOut.bands.cov50 * 100) +
-  '%, P10–P90 covers ' + Math.round(radarOut.bands.cov80 * 100) + '%.',
+  ' · walk-forward miss x' + radarOut.valueHead.wfMiss.toFixed(2) + ' (per-peer expanding, n=' + radarOut.valueHead.wfN + ')' +
+  ' · bands P25–P75 ' + Math.round(radarOut.bands.cov50 * 100) + '%, P10–P90 ' + Math.round(radarOut.bands.cov80 * 100) + '%.',
   '',
   '| term | OOF miss | RMSE | within x4 | WF miss |',
   '|---|---|---|---|---|',
@@ -185,35 +185,42 @@ const evidence = [
   'Kept rule: a term ships when the balance of the evidence favours it — median miss, RMSE, within-x4 and walk-forward are all printed, never hidden. The v2 joint one-hots + lt² cut the median miss further but cost more RMSE and within-x4 and inflated the top rows, so they stay out. The slug-length placebo changed nothing, so it stays out.',
   '',
   '## Token odds — logistic regression, ' + radarOut.audit.trainRows + ' rows, ' + radarOut.audit.trainPositives + ' positive',
-  'Shipped: no-token age + size + 7-day growth + category rate + family flag + family count (how many sibling protocols record a token, capped at 3) + age² (nonlinear age).',
+  'Shipped: no-token age + size + 7-day growth + category rate + family flag + family count (sibling protocols that record a token, capped at 3) + age² + parent token (a token-recorded protocol whose whole name sits inside this protocol’s name — a child of a tokenised parent).',
   'Out-of-fold AUC ' + radarOut.oddsHead.auc.toFixed(3) +
   ' · Brier ' + radarOut.oddsHead.brier.toFixed(3) + ' (base rate ' + radarOut.oddsHead.baseBrier.toFixed(3) + ')' +
   ' · walk-forward AUC ' + radarOut.oddsHead.wfAuc.toFixed(3) +
   ' · Brier ' + radarOut.oddsHead.wfBrier.toFixed(3) + '.',
+  '',
+  'Calibration (out-of-fold odds, quintiles — predicted vs actual record rate): ' +
+  radarOut.calibration.map((c: any) => Math.round(c.predicted * 100) + '%/' + Math.round(c.actual * 100) + '% (n=' + c.n + ')').join(', ') + '.',
+  'Cohort record rate by no-token age: ' +
+  radarOut.cohort.map((c: any) => c.band + ' ' + Math.round(c.rate * 100) + '% (n=' + c.n + ')').join(', ') + '.',
   '',
   '| term | OOF Brier | OOF AUC | WF Brier |',
   '|---|---|---|---|',
   ...oc.map((o: any) => '| ' + o.label + (o.shipped ? ' [SHIPPED]' : o.rejected ? ' [rejected]' : '') +
     ' | ' + o.brier.toFixed(3) + ' | ' + o.auc.toFixed(3) + ' | ' + o.wfBrier.toFixed(3) + ' |'),
   '',
-  'Kept rule: Brier down AND AUC up. Age² cleared it, so it ships. Chain count did not, so it stays out.',
+  'Kept rule: Brier down AND AUC up. Age² and parent token cleared it, so they ship. Chain count did not, so it stays out.',
   '',
   '## Board',
   'Implied value = 10^(value-if-it-launches) x token odds. Total implied across ' +
   rows.length + ' ranked protocols: $' + Math.round(radarOut.totalImplied).toLocaleString('en-US') +
   '. Checksum ' + radarOut.checksum + '.',
   'Farm verdicts: ' + Object.entries(verdictCounts).map(([k, v]) => v + ' ' + k).join(', ') + '.',
-  'Weekly route (top 5 Farm now by net/hour): ' +
-  weeklyRoute.map((w: any) => '#' + w.rank + ' ' + w.name + ' ($' + w.netPerHour + '/h on ' + w.chain + ')').join('; ') + '.',
+  'Top-1 check: ' + rows[0].name + ' $' + Math.round(rows[0].implied).toLocaleString('en-US') +
+  ' = $' + Math.round(rows[0].ifLaunches).toLocaleString('en-US') + ' if-launches × ' +
+  Math.round(rows[0].odds * 100) + '% odds. Nearest clean comp ' +
+  (function () { var c = rows[0].comps.filter(function (x: any) { return x.capPerTvl >= 0.05 && x.capPerTvl <= 10; })[0]; return c ? c.name + ' ($' + Math.round(c.mcap).toLocaleString('en-US') + ' cap on $' + Math.round(c.tvl).toLocaleString('en-US') + ' TVL)' : 'none'; })() + '.',
   '',
   '| rank | protocol | implied |',
   '|---|---|---|',
-  ...rows.slice(0, 10).map((r: any) => '| ' + r.rank + ' | ' + r.name + ' | $' +
+  ...rows.slice(0, 5).map((r: any) => '| ' + r.rank + ' | ' + r.name + ' | $' +
     Math.round(r.implied).toLocaleString('en-US') + ' |'),
   '',
   'A protocol here records no token in that snapshot; that is not proof it has none. Estimates are not financial advice; no distribution is promised. The modelled drop (7.5% of implied value, pro-rata by position/TVL) is an assumption, labelled wherever it is used.',
   '',
-  'Files: the dossier text (64 KiB cap) holds this evidence, the model (model.js), the farm code (farm.js), the page (index.html) and its style (app.css), and the board logic (z-app.js) in full; the 1.25 MB data file (z-data.js) is listed in the Dashboard block and read by the page, not printed here.',
+  'Files: the dossier text (64 KiB cap) holds this evidence, model.js, farm.js, index.html, app.css and z-app.js in full; the 1.25 MB data file (z-data.js) is listed in the Dashboard block and read by the page, not printed here.',
   '',
 ].join('\n');
 writeFileSync(join(outDash, '00-evidence.md'), evidence);

@@ -156,8 +156,8 @@
     if (farm.verdict === 'WAIT') {
       out.push('WAIT — do not enter this week: ' + farm.waitReason + ' Enter only once the 7-day change is back above -20%.');
     }
-    out.push('Day 1 — fresh wallet on ' + chain + ' (the cheapest chain this protocol runs on). Keep this wallet separate from your main funds; it holds this farm only.');
-    out.push('Verify the protocol on its DefiLlama page (' + row.slug + ') and its official app, using only links the protocol itself publishes. Never trust a link from a DM or a search ad.');
+    out.push('Day 1 — fresh wallet on ' + chain + ' (cheapest chain here). Keep it separate from your main funds; it holds this farm only.');
+    out.push('Verify the protocol on its DefiLlama page (' + row.slug + ') and its official app, using only links it publishes. Never trust a link from a DM or a search ad.');
     out.push('Fund the position: ' + pos + ' plus a gas buffer on ' + chain + '. Keep the buffer separate so a fee spike never touches the position.');
     out.push('Enter at plan size: ' + categoryAction(row.category) + '. Do it once, at the full plan size, from the fresh wallet.');
     out.push('Weekly x' + WEEKS + ' — one qualifying action a week, same wallet, and log the date. Consistency is the whole edge; a single week is worth nothing on its own.');

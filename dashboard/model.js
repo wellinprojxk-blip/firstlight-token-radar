@@ -218,6 +218,21 @@
     return Math.min(n, 3) / 3;
   }
 
+  // Parent token: a token-recorded protocol whose whole slug sits inside
+  // this slug (fewer parts). A child of a tokenised parent is likelier to
+  // record a token itself. 13 train rows have it, all positive.
+  function parentToken(p, protocols) {
+    var parts = slugStem(p.slug).split('-');
+    if (parts.length < 2) return 0;
+    for (var i = 0; i < protocols.length; i++) {
+      var q = protocols[i];
+      if (q.slug === p.slug || !hasToken(q)) continue;
+      var qp = slugStem(q.slug).split('-');
+      if (qp.length < parts.length && qp.every(function (t) { return parts.indexOf(t) >= 0; })) return 1;
+    }
+    return 0;
+  }
+
   function asOfMs(asOf) {
     return Date.parse(asOf + 'T00:00:00Z');
   }
@@ -242,6 +257,7 @@
       chains: chains,
       fam: 0,
       famN: 0,
+      parent: 0,
       cat: cat,
       slugLen: p.slug.length / 20,
       age2: age * age,
@@ -262,7 +278,7 @@
 
   var VALUE_SPEC = ['lt', 'age', 'chains', 'ageKnown'];
   var VALUE_SHRINK = 20;
-  var ODDS_SPEC = ['age', 'lt', 'ch', 'fam', 'famN', 'age2'];
+  var ODDS_SPEC = ['age', 'lt', 'ch', 'fam', 'famN', 'age2', 'parent'];
   var ODDS_SHRINK = 10;
 
   function sortedUniqueCats(rows) {
@@ -388,6 +404,7 @@
     setAsideReason: setAsideReason,
     familyToken: familyToken,
     familyCount: familyCount,
+    parentToken: parentToken,
     features: features,
     quantile: quantile,
     fnv1a: fnv1a,
